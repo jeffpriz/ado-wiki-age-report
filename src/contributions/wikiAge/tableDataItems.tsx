@@ -249,7 +249,7 @@ export async function CreateWorkItemButtonClick(data:PageTableItem, rowIndex:num
         data.hasWorkItemCreated = true;
         data.workItemNumber = "failed";
         data.workItemURL = "failed";
-        console.log(ex.message);
+        console.log(ex instanceof Error ? ex.message : ex);
     }
     //alert("New User Story Created");
     

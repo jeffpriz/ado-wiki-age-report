@@ -9,7 +9,7 @@ const entries = {};
 const panelsDir = path.join(__dirname, "src/contributions");
 fs.readdirSync(panelsDir).filter(dir => {
     if (fs.statSync(path.join(panelsDir, dir)).isDirectory()) {
-        entries[dir] = "./" + path.relative(process.cwd(), path.join(panelsDir, dir, dir));
+        entries[dir] = path.join(panelsDir, dir, dir);
     }
 });
 
@@ -19,10 +19,7 @@ module.exports = {
         filename: "[name]/[name].js"
     },
     resolve: {
-        extensions: [".ts", ".tsx", ".js"],        
-        alias: {
-            "azure-devops-extension-sdk": path.resolve("node_modules/azure-devops-extension-sdk")
-        },
+        extensions: [".ts", ".tsx", ".js"]
     },
     stats: {
         warnings: false
@@ -42,21 +39,15 @@ module.exports = {
                 use: ["style-loader", "css-loader"],
             },
             {
-                test: /\.woff$/,
-                use: [{
-                    loader: 'base64-inline-loader'
-                }]
-            },
-            {
-                test: /\.html$/,
-                exclude: [/\canvg?$/],
-                exclude: [/\xlsx?$/],
-                loader: "file-loader"
+                test: /\.woff2?$/,
+                type: "asset/inline"
             }
         ]
     },
     plugins: [
-        new CopyWebpackPlugin([ { from: "**/*.html", context: "src/contributions" }]),
-        new CopyWebpackPlugin([ { from: "**/*.png", context: "src/contributions" }])
+        new CopyWebpackPlugin({ patterns: [
+            { from: "**/*.html", context: "src/contributions" },
+            { from: "**/*.png", context: "src/contributions" }
+        ] })
     ]
 };

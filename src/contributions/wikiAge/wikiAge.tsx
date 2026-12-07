@@ -256,7 +256,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
             }
             catch(ex)
             {
-                if(ex.message){
+                if(ex instanceof Error){
                     this.toastError(ex.message);
                     console.log(ex.message);
                 }
