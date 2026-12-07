@@ -4,7 +4,7 @@ import * as SDK from "azure-devops-extension-sdk";
 import * as API from "azure-devops-extension-api";
 import { CommonServiceIds, IProjectPageService,IGlobalMessagesService, getClient, IProjectInfo } from "azure-devops-extension-api";
 
-import { GitRestClient, GitItem } from "azure-devops-extension-api/Git";
+import { GitRestClient, GitItem, GitVersionDescriptor } from "azure-devops-extension-api/Git";
 import { WorkRestClient,BacklogConfiguration,BacklogLevelConfiguration, TeamFieldValues } from "azure-devops-extension-api/Work";
 import { CoreRestClient, WebApiTeam } from "azure-devops-extension-api/Core";
 import { WorkItemTypeReference } from "azure-devops-extension-api/WorkItemTracking/WorkItemTracking";
@@ -23,9 +23,9 @@ import { IListBoxItem} from "azure-devops-ui/ListBox";
 import { ZeroData } from "azure-devops-ui/ZeroData";
 import { ListSelection } from "azure-devops-ui/List";
 
-import {WikiRestClient, WikiV2} from "azure-devops-extension-api/Wiki";
+import {WikiRestClient, WikiV2, WikiType} from "azure-devops-extension-api/Wiki";
 import * as GetWiki from "./GetWiki"
-import { showRootComponent } from "../../Common";
+import { showRootComponent } from "../../common";
 import {WikiPageBatchClient, WikiPagesBatchResult,WikiPageVJSP} from './restClient/JeffsWikiClient';
 
 import * as GetGit from "./GitOps";
@@ -53,10 +53,13 @@ interface IWikiAgeState {
     projectWikiID:string;
     projectWikiName:string;
     projectWikiRepoID:string;
+    wikis:WikiV2[];
+    wikiSelection:DropdownSelection;
     pageTableRows:PageTableItem[];
     doneLoading:boolean;
     daysThreshold:number;
     emptyWiki:boolean;
+    loadError:boolean;
     renderOwners:boolean;    
     teamListItems:Array<IListBoxItem<{}>>;
     workItemType:WorkItemTypeReference|undefined;
@@ -194,7 +197,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let defaultDateSelection = new DropdownSelection();
         defaultDateSelection.select(2);
     
-        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, renderOwners:false, teamListItems:[], workItemType:undefined, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:""};
+        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemType:undefined, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:""};
         return initState;
     }
 
@@ -233,10 +236,23 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 let teamDefault:DropdownSelection = this.state.defaultTeamSelection;                
                 teamDefault.select(teamIndexDefault);
                 newState.defaultTeamSelection = teamDefault;
-                let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workC,project.id,newState.teamListItems[teamIndexDefault].id);
-                newState.selectedAreaPath = teamSetting.defaultValue;
-                this.setState(newState);
-                await this.DoWork();                
+                if(listItems.length > 0) {
+                    let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workC,project.id,newState.teamListItems[teamIndexDefault].id);
+                    newState.selectedAreaPath = teamSetting.defaultValue;
+                }
+                let wclient = await this.GetWikiAPIClient();
+                newState.wikis = await wclient.getAllWikis(project.id);
+                let defaultIndex = newState.wikis.findIndex(w => w.type === WikiType.ProjectWiki);
+                if(defaultIndex < 0 && newState.wikis.length > 0) {
+                    defaultIndex = 0;
+                }
+                if(defaultIndex >= 0) {
+                    newState.wikiSelection.select(defaultIndex);
+                    this.setState(newState, () => this.DoWork(newState.wikis[defaultIndex]));
+                } else {
+                    newState.doneLoading = true;
+                    this.setState(newState);
+                }
             }
             catch(ex)
             {
@@ -244,7 +260,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                     this.toastError(ex.message);
                     console.log(ex.message);
                 }
-                this.setState({doneLoading:true});
+                this.setState({doneLoading:true, loadError:true});
             }
         }
         else {
@@ -277,52 +293,45 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         return backlogTypeItem;
     }
 
-    private async DoWork(){
+    private SelectWiki = (event: React.SyntheticEvent<HTMLElement>, item: IListBoxItem<{}>) => {
+        let wiki = this.state.wikis.filter(w => w.id === item.id)[0];
+        if(wiki && wiki.id !== this.state.projectWikiID) {
+            this.setState({doneLoading:false, pageTableRows:[], emptyWiki:true, loadError:false, renderOwners:false}, () => this.DoWork(wiki));
+        }
+    };
+
+    private async DoWork(w:WikiV2){
         let s:IWikiAgeState = this.state;
 
         try {
-            let wclient = await this.GetWikiAPIClient();            
-            let w:WikiV2 = await GetWiki.FindProjectWiki(wclient, s.projectID);
             let bclient = await this.GetBatchWikiAPIClient();            
             if(w)
             {   
-                s.projectWikiID = w.id;                
-                s.projectWikiName = w.name;
-                s.projectWikiRepoID = w.repositoryId;
+                let version = w.type === WikiType.CodeWiki && w.versions && w.versions.length > 0 ? w.versions[0] : undefined;
+                if(w.type === WikiType.CodeWiki && !version) {
+                    throw new Error("The selected code wiki has no published version.");
+                }
                 
-                let pgList:WikiPagesBatchResult[] = []
                 try {
-                    try 
-                    {
-                        pgList = await GetWiki.GetWikiPages(bclient,s.projectID,w.id);
-                    }
-                    catch(getEx)
-                    {
-                        
-                        if(getEx)
-                        {
-                            if(JSON.stringify(getEx) != "{}")
-                            {
-                                this.toastError("Error Retrieving Wiki Page List: " +  JSON.stringify(getEx));
-                            }
-                        }
-
-                    }
+                    let renderOwners = false;
+                    let pgList = await GetWiki.GetWikiPages(bclient,s.projectID,w.id,version);
                     
                     let tblRow:PageTableItem[] = this.CollectPageRows(pgList,s.projectID,s.selectedAreaPath);
 
                     
-                    let pageDetail:WikiPageVJSP[] = await GetWiki.GetPageDetails(bclient,s.projectID,w.id,pgList);                    
+                    let pageDetail:WikiPageVJSP[] = await GetWiki.GetPageDetails(bclient,s.projectID,w.id,pgList,version);
                     await this.MergePageDetails(tblRow, pageDetail);
                     tblRow.forEach(r => {
                         if(r.pageOwner.trim().length > 0)
                         {
-                            s.renderOwners = true;
+                            renderOwners = true;
                         }                        
                     });
                     try {
-                        let gitDetails:GitItem[] = await this.GetGitDetailsForPages(tblRow, w.repositoryId, s.projectID);
-                        await this.MergeGitDetails(tblRow,gitDetails);
+                        if(tblRow.length > 0) {
+                            let gitDetails:GitItem[] = await this.GetGitDetailsForPages(tblRow, w.repositoryId, s.projectID, version);
+                            await this.MergeGitDetails(tblRow,gitDetails);
+                        }
                     }
                     catch(ex)
                     {
@@ -330,32 +339,28 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                     }
 
                     this.SetTableRowWorkItemType(tblRow,s.workItemType);
-                    if(tblRow.length > 0)
-                    {
-                        s.emptyWiki=false;
-                    }
                     tblRow = tblRow.sort(this.dateSort);
                     this.SetTableRowsDaysThreshold(tblRow, s.daysThreshold);
-                    s.pageTableRows = tblRow;
+                    this.setState({pageTableRows:tblRow, emptyWiki:tblRow.length === 0, renderOwners:renderOwners});
                 }
                 catch(ex)
                 {
-                    this.toastError("During Work : " + ex + JSON.stringify(ex))
+                    this.toastError("Error loading wiki pages: " + ex);
+                    this.setState({loadError:true});
                 }
 
-                s.doneLoading=true;
-                this.setState(s);
+                this.setState({doneLoading:true, projectWikiID:w.id, projectWikiName:w.name, projectWikiRepoID:w.repositoryId});
             }
         }
         catch(ex)
         {
-            this.toastError(JSON.stringify(ex));
-            this.setState({doneLoading:true});
+            this.toastError("Error loading wiki: " + ex);
+            this.setState({doneLoading:true, loadError:true, projectWikiID:w.id, projectWikiName:w.name, projectWikiRepoID:w.repositoryId});
         }
 
     }
 
-    private async GetGitDetailsForPages(tableRows:PageTableItem[], projectWikiRepoID:string, projectID:string):Promise<GitItem[]>
+    private async GetGitDetailsForPages(tableRows:PageTableItem[], projectWikiRepoID:string, projectID:string, version?:GitVersionDescriptor):Promise<GitItem[]>
     {
 
         let pagePaths:string[] = [];
@@ -369,7 +374,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
             
             try{
                 let gClient:GitRestClient = await this.GetGitAPIClient();
-                let gitResults:GitItem[] = await GetGit.GetAllPageGitDetails(gClient,projectWikiRepoID, projectID,pagePaths);
+                let gitResults:GitItem[] = await GetGit.GetAllPageGitDetails(gClient,projectWikiRepoID, projectID,pagePaths,version);
                 resolve(gitResults);
             }
             catch(ex)
@@ -406,13 +411,13 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         if(tableRows.length > 0)
         {
             do {
-                let detail:WikiPageVJSP|undefined = this.GetPageDetailFromList(pageDetails,parseInt(tableRows[ndx].pageID));
+                let detail:WikiPageVJSP|undefined = pageDetails[ndx];
 
                 if(detail != undefined)
                 {                    
                     tableRows[ndx].fileName = detail.gitItemPath;
                     tableRows[ndx].pageURL = detail.remoteUrl;                    
-                    tableRows[ndx].pageOwner = this.FindOwnerTextInPage(detail.content);
+                    tableRows[ndx].pageOwner = this.FindOwnerTextInPage(detail.content || "");
                     tableRows[ndx].index = ndx;                    
                 }    
                 ndx++;
@@ -670,12 +675,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workClient,projectId,teamId);
         let path = teamSetting.defaultValue;
         let pageTableRows:PageTableItem[] =this.state.pageTableRows;
-        let ndx:number =0;
-        do{
-
-            pageTableRows[ndx].areaPath = path;
-            ndx++;
-        } while(ndx < pageTableRows.length)
+        pageTableRows.forEach(row => row.areaPath = path);
 
         this.setState({pageTableRows:pageTableRows, selectedAreaPath:path});
 
@@ -708,7 +708,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let result:PageTableItem[] = [];
         pageList.forEach(thisPage => {
     
-            let newPage:PageTableItem = {projectId:projectId, pageID:thisPage.id.toString(), pagePath:thisPage.path, fileName:thisPage.path, gitItemPath:"", pageURL:"", updateTimestamp: "", updatedBy:"", daysOld:-1, updateDateMili:-1, daysThreshold:90, pageOwner:"", workItemType:undefined, hasWorkItemCreated:false, index:0, pageRef:this, areaPath:areaPath, workItemNumber:"", workItemURL:""};        
+            let newPage:PageTableItem = {projectId:projectId, pageID:thisPage.id == null ? "" : thisPage.id.toString(), pagePath:thisPage.path, fileName:thisPage.path, gitItemPath:"", pageURL:"", updateTimestamp: "", updatedBy:"", daysOld:-1, updateDateMili:-1, daysThreshold:90, pageOwner:"", workItemType:undefined, hasWorkItemCreated:false, index:0, pageRef:this, areaPath:areaPath, workItemNumber:"", workItemURL:""};
             
             result.push(newPage);
         });
@@ -994,6 +994,11 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let classSuffix:string = this.GetShowTeamBoxStyles(teamList);
         let teamSelectPromptClass:string ="teamSelectPrompt" + classSuffix;
         let teamDropDownClass:string ="teamDropDown" + classSuffix;
+        let wikiSelector = this.state.wikis.length > 0 ?
+            <div style={{display:"flex", alignItems:"center", padding:"8px"}}>
+                <Header title="Wiki: " titleSize={TitleSize.Small} />
+                <Dropdown items={this.state.wikis.map(w => ({id:w.id, text:w.name}))} placeholder="Select a Wiki" ariaLabel="Select a Wiki" onSelect={this.SelectWiki} selection={this.state.wikiSelection} />
+            </div> : null;
 
         if(doneLoading)
         {
@@ -1004,8 +1009,9 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 <Card className="selectionCard flex-row" >     
                 <Header title="Wiki Age Report" titleSize={TitleSize.Large} />
                 </Card>
+                {wikiSelector}
                 <ZeroData
-                    primaryText="No Wiki Pages found in this project's Wiki"
+                    primaryText={this.state.loadError ? "Unable to load the wiki report" : this.state.wikis.length === 0 ? "No wikis found in this project" : "No Wiki Pages found in the selected Wiki"}
                     secondaryText={
                         <span>
                            This report is designed to give you information about the wiki Pages in your project's wiki.  It will give you data when we are able to successfully find pages in this project's Wiki.
@@ -1062,6 +1068,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                             </tr>
                         </table>
                         </Card>
+                        {wikiSelector}
                         <Table
                             ariaLabel="Wiki Page Table"
                             columns={tableColumns}

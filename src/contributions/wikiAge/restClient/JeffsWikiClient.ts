@@ -1,9 +1,10 @@
 import { RestClientBase } from "./RestClientBase";
 import { IVssRestClientOptions } from "./Context";
-import {VersionControlRecursionType} from "azure-devops-extension-api/Git";
+import {GitVersionDescriptor, VersionControlRecursionType} from "azure-devops-extension-api/Git";
+import {deserializeVssJsonObject} from "./Util/Serialization";
 
 export interface IGetWikiPageBatchRequest {
-    continuationToken:string,
+    continuationToken?:string,
     top:number
 }
 
@@ -11,6 +12,11 @@ export interface IGetWikiPageBatchRequest {
 export interface WikiPagesBatchResult {
     path:string;
     id:number;
+}
+
+export interface WikiPagesBatch {
+    pages:WikiPagesBatchResult[];
+    continuationToken:string|null;
 }
 
 export interface WikiPageVJSP {
@@ -42,11 +48,12 @@ export class WikiPageBatchClient extends RestClientBase {
     public async GetPagesBatch(        
         project: string,
         wikiIdentifier: string,
-        continuationToken: string
-        ): Promise<WikiPagesBatchResult[]> {
+        continuationToken?: string,
+        versionDescriptor?: GitVersionDescriptor
+        ): Promise<WikiPagesBatch> {
 
         let req:IGetWikiPageBatchRequest = {continuationToken:continuationToken,top:100};
-        return this.beginRequest<WikiPagesBatchResult[]>({
+        const response = await this.beginRequest<Response>({
             apiVersion: "5.2-preview.1",
             method: "POST",
             routeTemplate: "{project}/_apis/wiki/wikis/{wikiIdentifier}/pagesbatch",
@@ -54,7 +61,32 @@ export class WikiPageBatchClient extends RestClientBase {
                 project: project,
                 wikiIdentifier: wikiIdentifier
             },
-            body: req
+            queryParams: {versionDescriptor: versionDescriptor},
+            body: req,
+            returnRawResponse: true
+        });
+        const pages = deserializeVssJsonObject<WikiPagesBatchResult[]>(await response.text());
+        if(!pages) {
+            throw new Error("Invalid wiki pages response");
+        }
+        return {
+            pages: pages,
+            continuationToken: response.headers.get("x-ms-continuationtoken")
+        };
+    }
+
+    public async getPageByPath(
+        project: string,
+        wikiIdentifier: string,
+        path: string,
+        versionDescriptor: GitVersionDescriptor
+        ): Promise<WikiPageVJSP> {
+        return this.beginRequest<WikiPageVJSP>({
+            apiVersion: "5.2-preview.1",
+            httpResponseType: "application/json",
+            routeTemplate: "{project}/_apis/wiki/wikis/{wikiIdentifier}/pages",
+            routeValues: {project: project, wikiIdentifier: wikiIdentifier},
+            queryParams: {path: path, versionDescriptor: versionDescriptor, includeContent: true}
         });
     }
 

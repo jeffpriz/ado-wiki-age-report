@@ -1,48 +1,17 @@
-import {WikiRestClient, WikiV2} from "azure-devops-extension-api/Wiki";
 import {WikiPageBatchClient, WikiPagesBatchResult, WikiPageVJSP} from './restClient/JeffsWikiClient';
-import {VersionControlRecursionType} from "azure-devops-extension-api/Git";
+import {GitVersionDescriptor, VersionControlRecursionType} from "azure-devops-extension-api/Git";
 
 
-export async function FindProjectWiki(wClient:WikiRestClient, projectID:string):Promise<WikiV2>
-{
-    return new Promise<WikiV2>(async (resolve,reject) => {        
-        let thisProjectWiki:WikiV2;
-        let success:boolean = false;
-        if(wClient)
-        {
-            let wikiList:WikiV2[] = await wClient.getAllWikis(projectID);
-            
-            if(wikiList)
-            {
-                if(wikiList.length >0)
-                {
-                    wikiList.forEach((w)=> {
-                        if(w.projectId == projectID)
-                        {                            
-                            thisProjectWiki = w;
-                            success =true;
-                            resolve(thisProjectWiki);  
-                        }
-                    });
-                }
-            }
-        }
-        if(!success)
-        { 
-            reject("No Project wiki was found for the Project");
-        }
-    });
-}
-
-
-export async function GetPageDetails(wClient:WikiPageBatchClient, projectID:string, wikiID:string, pageList:WikiPagesBatchResult[]):Promise<WikiPageVJSP[]>
+export async function GetPageDetails(wClient:WikiPageBatchClient, projectID:string, wikiID:string, pageList:WikiPagesBatchResult[], version?:GitVersionDescriptor):Promise<WikiPageVJSP[]>
 {
     let pagePromises:Promise<WikiPageVJSP>[] = [];    
 
     
     return new Promise<WikiPageVJSP[]>(async (resolve,reject) => {    
         pageList.forEach(currentPage => {
-            let p:Promise<WikiPageVJSP> = wClient.getPageById(projectID,wikiID,currentPage.id,VersionControlRecursionType.None,true);
+            let p:Promise<WikiPageVJSP> = version
+                ? wClient.getPageByPath(projectID,wikiID,currentPage.path,version)
+                : wClient.getPageById(projectID,wikiID,currentPage.id,VersionControlRecursionType.None,true);
             pagePromises.push(p);
         });  //end foreach
     
@@ -59,33 +28,21 @@ export async function GetPageDetails(wClient:WikiPageBatchClient, projectID:stri
 }
 
 
-export async function GetWikiPages(wClient:WikiPageBatchClient, projectID:string, wikiID:string):Promise<WikiPagesBatchResult[]>
+export async function GetWikiPages(wClient:WikiPageBatchClient, projectID:string, wikiID:string, version?:GitVersionDescriptor):Promise<WikiPagesBatchResult[]>
 {
-    return new Promise<WikiPagesBatchResult[]>(async (resolve,reject) => {        
-        let pagesList:WikiPagesBatchResult[] = [];
-        let batchCount = 0;
-        let continuationToken = 1;
-        try {
-            if(wClient)
-            {
-                do {
-                    let thisBatchList:WikiPagesBatchResult[] = await wClient.GetPagesBatch(projectID,wikiID,continuationToken.toString());
-                    batchCount = thisBatchList.length;                    
-                    pagesList = pagesList.concat(thisBatchList);
-                    let lastItem = pagesList[pagesList.length-1];
-                    continuationToken =  lastItem.id;
-                }
-                while (batchCount == 100)               
-                
-                //pagesList = await wClient.GetPagesBatch(projectID,wikiID,"1");
-
-                resolve(pagesList);
+    let pagesList:WikiPagesBatchResult[] = [];
+    let continuationToken:string|undefined;
+    let seenTokens:string[] = [];
+    do {
+        let batch = await wClient.GetPagesBatch(projectID,wikiID,continuationToken,version);
+        pagesList = pagesList.concat(batch.pages);
+        continuationToken = batch.continuationToken || undefined;
+        if(continuationToken) {
+            if(seenTokens.indexOf(continuationToken) !== -1) {
+                throw new Error("Repeated wiki pages continuation token");
             }
+            seenTokens.push(continuationToken);
         }
-        catch(ex)
-        {
-            reject(ex);
-        }
-    });
+    } while(continuationToken);
+    return pagesList;
 }
-
