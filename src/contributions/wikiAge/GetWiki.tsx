@@ -1,30 +1,18 @@
 import {WikiPageBatchClient, WikiPagesBatchResult, WikiPageVJSP} from './restClient/JeffsWikiClient';
 import {GitVersionDescriptor, VersionControlRecursionType} from "azure-devops-extension-api/Git";
+import { mapRequests, retryRequest } from "./Requests";
 
 
 export async function GetPageDetails(wClient:WikiPageBatchClient, projectID:string, wikiID:string, pageList:WikiPagesBatchResult[], version?:GitVersionDescriptor):Promise<WikiPageVJSP[]>
 {
-    let pagePromises:Promise<WikiPageVJSP>[] = [];    
-
-    
-    return new Promise<WikiPageVJSP[]>(async (resolve,reject) => {    
-        pageList.forEach(currentPage => {
-            let p:Promise<WikiPageVJSP> = version
-                ? wClient.getPageByPath(projectID,wikiID,currentPage.path,version)
-                : wClient.getPageById(projectID,wikiID,currentPage.id,VersionControlRecursionType.None,true);
-            pagePromises.push(p);
-        });  //end foreach
-    
-        try 
-        {
-            let pageDetails:WikiPageVJSP[] = await Promise.all(pagePromises);    
-            resolve(pageDetails);
-        }
-        catch(ex)
-        {
-            reject("Error while retrieving all page Details " + JSON.stringify(ex));
-        }
-    });
+    try {
+        return await mapRequests(pageList, currentPage => retryRequest(() => version
+            ? wClient.getPageByPath(projectID,wikiID,currentPage.path,version)
+            : wClient.getPageById(projectID,wikiID,currentPage.id,VersionControlRecursionType.None,true)));
+    }
+    catch(ex) {
+        throw new Error("Error while retrieving page details: " + (ex instanceof Error ? ex.message : String(ex)));
+    }
 }
 
 
