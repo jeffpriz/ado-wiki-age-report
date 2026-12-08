@@ -12,7 +12,7 @@ import { WorkItemTrackingRestClient, WorkItem } from "azure-devops-extension-api
 import { ArrayItemProvider } from "azure-devops-ui/Utilities/Provider";
 
 import { Page } from "azure-devops-ui/Page";
-import { Table } from "azure-devops-ui/Table";
+import { Table, ColumnSorting, SortOrder } from "azure-devops-ui/Table";
 import { Header, TitleSize } from "azure-devops-ui/Header";
 import { Spinner, SpinnerSize } from "azure-devops-ui/Spinner";
 import { Card } from "azure-devops-ui/Card";
@@ -57,6 +57,8 @@ interface IWikiAgeState {
     wikis:WikiV2[];
     wikiSelection:DropdownSelection;
     pageTableRows:PageTableItem[];
+    sortColumn:string;
+    sortOrder:SortOrder;
     doneLoading:boolean;
     daysThreshold:number;
     emptyWiki:boolean;
@@ -202,7 +204,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let defaultDateSelection = new DropdownSelection();
         defaultDateSelection.select(2);
     
-        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemTypes:[], workItemType:undefined, workItemTypeSelection:new DropdownSelection(), workItemTypesLoadError:false, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:"", selectedIterationPath:""};
+        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],sortColumn:"updateTimestamp",sortOrder:SortOrder.ascending,doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemTypes:[], workItemType:undefined, workItemTypeSelection:new DropdownSelection(), workItemTypesLoadError:false, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:"", selectedIterationPath:""};
         return initState;
     }
 
@@ -357,9 +359,8 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                     }
 
                     this.SetTableRowWorkItemType(tblRow,this.state.workItemType);
-                    tblRow = tblRow.sort(this.dateSort);
                     this.SetTableRowsDaysThreshold(tblRow, s.daysThreshold);
-                    this.setState({pageTableRows:tblRow, emptyWiki:tblRow.length === 0, renderOwners:renderOwners});
+                    this.setState(state => ({pageTableRows:this.sortRows(tblRow, state.sortColumn, state.sortOrder), emptyWiki:tblRow.length === 0, renderOwners:renderOwners}));
                 }
                 catch(ex)
                 {
@@ -925,12 +926,24 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         }
     }
     
-    public dateSort(a:PageTableItem, b:PageTableItem) {
-    
-        if(a.updateDateMili < b.updateDateMili) {return -1;}
-        if(a.updateDateMili > b.updateDateMili) {return 1;}
-        return 0;
-      }
+    private sortRows(rows:PageTableItem[], column:string, order:SortOrder):PageTableItem[] {
+        return [...rows].sort((a, b) => {
+            let comparison = column === "pagePath" ? a.pagePath.localeCompare(b.pagePath) :
+                column === "daysOld" ? a.daysOld - b.daysOld : a.updateDateMili - b.updateDateMili;
+            return order === SortOrder.descending ? -comparison : comparison;
+        });
+    }
+
+    private onSort = (columnIndex:number, order:SortOrder) => {
+        const column = this.wikiPageColumns[columnIndex].id;
+        this.setState(state => ({
+            sortColumn:column,
+            sortOrder:order,
+            pageTableRows:this.sortRows(state.pageTableRows, column, order)
+        }));
+    };
+
+    private sorting = new ColumnSorting<PageTableItem>(this.onSort);
     
     
 
@@ -966,9 +979,15 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
     public ResetRowState(rowIndex:number,data:PageTableItem)
     {
 
-        let d = this.state.pageTableRows;
-        d[rowIndex] = data;
-        this.setState({pageTableRows:d});
+        this.setState(state => {
+            const index = state.pageTableRows.findIndex(row =>
+                row.projectId === data.projectId && (data.pageID ? row.pageID === data.pageID : row.pagePath === data.pagePath));
+            if(index < 0) return null;
+            const rows = [...state.pageTableRows];
+            rows[index] = {...rows[index], hasWorkItemCreated:data.hasWorkItemCreated, workItemType:data.workItemType,
+                workItemNumber:data.workItemNumber, workItemURL:data.workItemURL};
+            return {pageTableRows:rows};
+        });
     }
 
 
@@ -1071,6 +1090,9 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 {
                     tableColumns = this.wikiPageColumns;
                 }
+                tableColumns = tableColumns.map(column =>
+                    ["pagePath", "daysOld", "updateTimestamp"].includes(column.id) ?
+                        {...column, sortProps:{sortOrder:column.id === this.state.sortColumn ? this.state.sortOrder : undefined}} : column);
                 return (
                     
                     <Page className="sample-hub flex-grow">
@@ -1115,6 +1137,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                         <Table
                             ariaLabel="Wiki Page Table"
                             columns={tableColumns}
+                            behaviors={[this.sorting]}
                             itemProvider={tableItemsNoIcons}
                             role="table"
                             className="wiTable"

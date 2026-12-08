@@ -7,6 +7,8 @@ This will allow you to then keep an eye on the potentially stale documentation, 
 
 The report supports project wikis and wikis published from code. Use the Wiki selector to choose which wiki to report on; code wikis are reported using their published branch.
 
+Select the Page Path, Days Since Update, or Updated On column header to sort the report; select it again to reverse the order. The report initially shows the oldest updates first.
+
 For pages identified as old, use the Work Item Type selector to create work for reviewing and updating documentation. The report defaults to the project's supported User Story, Product Backlog Item, or Requirement type, and also offers Issue and Task when those types are available in the project. If no supported requirement type is available, Issue or Task is selected instead. The selected team determines the work item's area and iteration. Issue and Task items contain the review instructions in their description without acceptance criteria.
 
 Enjoy!

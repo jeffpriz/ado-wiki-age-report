@@ -26,7 +26,7 @@ const sdk = {
 const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
     if (request.startsWith("azure-devops-ui/")) {
-        return new Proxy({ Statuses: { Success: {}, Warning: {}, Failed: {} }, StatusSize: {}, SpinnerSize: {}, TitleSize: {} }, {
+        return new Proxy({ Statuses: { Success: {}, Warning: {}, Failed: {} }, StatusSize: {}, SpinnerSize: {}, TitleSize: {}, SortOrder: { ascending: 0, descending: 1 } }, {
             get: (target, key) => key in target ? target[key] : MockUI
         });
     }
@@ -75,7 +75,10 @@ test("creation sends acceptance criteria only for requirement types", async () =
 
 function createReport() {
     const report = new WikiAgeContent({});
-    report.setState = update => { report.state = { ...report.state, ...update }; };
+    report.setState = update => {
+        const changes = typeof update === "function" ? update(report.state) : update;
+        if (changes) report.state = { ...report.state, ...changes };
+    };
     report.state.workItemTypes = ["User Story", "Issue", "Task"];
     report.state.workItemType = "User Story";
     return report;
@@ -161,4 +164,106 @@ test("creation failure is visible and permits retry with the current selection",
     assert.equal(report.state.pageTableRows[0].hasWorkItemCreated, false);
     assert.equal(report.state.pageTableRows[0].workItemType, "Issue");
     assert.equal(report.state.pageTableRows[0].workItemURL, "");
+});
+
+test("report sorts each requested column in both directions and exposes sort indicators", () => {
+    const report = createReport();
+    const rows = [
+        { pagePath: "/Z", daysOld: 2, updateDateMili: 100 },
+        { pagePath: "/A", daysOld: 10, updateDateMili: 300 },
+        { pagePath: "/M", daysOld: 1, updateDateMili: 200 }
+    ];
+    assert.equal(report.state.sortColumn, "updateTimestamp");
+    assert.deepEqual(report.sortRows(rows, report.state.sortColumn, report.state.sortOrder).map(r => r.pagePath), ["/Z", "/M", "/A"]);
+    assert.deepEqual(rows.map(r => r.pagePath), ["/Z", "/A", "/M"]);
+    report.state.pageTableRows = rows;
+    for (const [column, ascending, descending] of [
+        [2, ["/A", "/M", "/Z"], ["/Z", "/M", "/A"]],
+        [3, ["/M", "/Z", "/A"], ["/A", "/Z", "/M"]],
+        [4, ["/Z", "/M", "/A"], ["/A", "/M", "/Z"]]
+    ]) {
+        report.onSort(column, 0);
+        assert.deepEqual(report.state.pageTableRows.map(r => r.pagePath), ascending);
+        report.onSort(column, 1);
+        assert.deepEqual(report.state.pageTableRows.map(r => r.pagePath), descending);
+    }
+
+    const findTable = element => {
+        if (!element || typeof element !== "object") return undefined;
+        if (element.props && element.props.ariaLabel === "Wiki Page Table") return element;
+        return require("react").Children.toArray(element.props && element.props.children).map(findTable).find(Boolean);
+    };
+    report.state.doneLoading = true;
+    report.state.emptyWiki = false;
+    for (const renderOwners of [false, true]) {
+        report.state.renderOwners = renderOwners;
+        const table = findTable(report.render());
+        assert.ok(table.props.behaviors.length);
+        assert.deepEqual(table.props.columns.filter(c => c.sortProps).map(c => [c.id, c.sortProps.sortOrder]), [
+            ["pagePath", undefined], ["daysOld", undefined], ["updateTimestamp", 1]
+        ]);
+    }
+});
+
+test("sorting during work item creation updates the correct page", async () => {
+    const report = createReport();
+    const first = { ...row(report), pageID: "1", pagePath: "/Z", updateDateMili: 1 };
+    const second = { ...row(report), pageID: "2", pagePath: "/A", updateDateMili: 2 };
+    report.state.pageTableRows = [first, second];
+    let finish;
+    report.GetWorkWITClient = async () => ({
+        createWorkItem: () => new Promise(resolve => { finish = resolve; })
+    });
+    const creation = CreateWorkItemButtonClick(first, 0);
+    await Promise.resolve();
+    report.onSort(2, 0);
+    finish({ id: 42, _links: { html: { href: "https://example.test/42" } } });
+    await creation;
+    assert.deepEqual(report.state.pageTableRows.map(r => [r.pageID, r.workItemNumber]), [["2", ""], ["1", "42"]]);
+});
+
+test("selected sort order is applied when another wiki is loaded", async () => {
+    const report = createReport();
+    const GetWiki = require("../src/contributions/wikiAge/GetWiki.tsx");
+    const originalPages = GetWiki.GetWikiPages;
+    const originalDetails = GetWiki.GetPageDetails;
+    GetWiki.GetWikiPages = async () => [];
+    GetWiki.GetPageDetails = async () => [];
+    report.GetBatchWikiAPIClient = async () => ({});
+    report.CollectPageRows = () => [
+        { pagePath: "/A", daysOld: 1, pageOwner: "" }, { pagePath: "/Z", daysOld: 10, pageOwner: "" }
+    ];
+    report.MergePageDetails = async () => {};
+    report.GetGitDetailsForPages = async () => [];
+    report.MergeGitDetails = async () => {};
+    report.state.sortColumn = "daysOld";
+    report.state.sortOrder = 1;
+    try {
+        await report.DoWork({ id: "wiki", repositoryId: "repo" });
+        assert.deepEqual(report.state.pageTableRows.map(r => r.pagePath), ["/Z", "/A"]);
+    } finally {
+        GetWiki.GetWikiPages = originalPages;
+        GetWiki.GetPageDetails = originalDetails;
+    }
+});
+
+test("late work item failure does not replace a different page after sorting", async () => {
+    const report = createReport();
+    const first = { ...row(report), pageID: "1", pagePath: "/Z" };
+    const second = { ...row(report), pageID: "2", pagePath: "/A" };
+    report.state.pageTableRows = [first, second];
+    let reject;
+    report.ShowWorkItemError = () => {};
+    report.GetWorkWITClient = async () => ({
+        createWorkItem: () => new Promise((resolve, fail) => { reject = fail; })
+    });
+    const creation = CreateWorkItemButtonClick(first, 0);
+    await Promise.resolve();
+    report.onSort(2, 0);
+    report.SelectWorkItemType({}, { id: "Issue" });
+    reject(new Error("not permitted"));
+    await creation;
+    assert.deepEqual(report.state.pageTableRows.map(r => [r.pageID, r.workItemType, r.hasWorkItemCreated]), [
+        ["2", "Issue", false], ["1", "Issue", false]
+    ]);
 });
