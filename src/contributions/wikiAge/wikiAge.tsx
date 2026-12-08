@@ -256,7 +256,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 if(listItems.length > 0) {
                     let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workC,project.id,newState.teamListItems[teamIndexDefault].id);
                     newState.selectedAreaPath = teamSetting.defaultValue;
-                    newState.selectedIterationPath = await GetProject.GetTeamIterationPath(workC,project.id,newState.teamListItems[teamIndexDefault].id);
+                    newState.selectedIterationPath = await GetProject.GetTeamIterationPath(workC,project.id,project.name,newState.teamListItems[teamIndexDefault].id);
                 }
                 let wclient = await this.GetWikiAPIClient();
                 newState.wikis = await wclient.getAllWikis(project.id);
@@ -711,7 +711,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workClient,projectId,teamId);
         let path = teamSetting.defaultValue;
         let pageTableRows:PageTableItem[] =this.state.pageTableRows;
-        let iterationPath:string = await GetProject.GetTeamIterationPath(workClient,projectId,teamId);
+        let iterationPath:string = await GetProject.GetTeamIterationPath(workClient,projectId,this.state.projectName,teamId);
         pageTableRows.forEach(row => {row.areaPath = path; row.iterationPath = iterationPath;});
 
         this.setState({pageTableRows:pageTableRows, selectedAreaPath:path, selectedIterationPath:iterationPath});
