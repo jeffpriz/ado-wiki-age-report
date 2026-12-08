@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ObservableValue } from "azure-devops-ui/Core/Observable";
 import { IStatusProps, Status, Statuses, StatusSize } from "azure-devops-ui/Status";
-import { WorkItemTypeReference, WorkItem } from "azure-devops-extension-api/WorkItemTracking/WorkItemTracking";
+import { WorkItem } from "azure-devops-extension-api/WorkItemTracking/WorkItemTracking";
 import {WikiPagesBatchResult} from './restClient/JeffsWikiClient';
 import {    
     ISimpleTableCell,    
@@ -29,7 +29,7 @@ export interface PageTableItem  {
     pageOwner:string;
     daysOld:number;
     daysThreshold:number;
-    workItemType:WorkItemTypeReference|undefined;
+    workItemType:string|undefined;
     hasWorkItemCreated:Boolean;
     index:number;
     pageRef:WikiAgeContent;
@@ -222,23 +222,19 @@ export async function CreateWorkItemButtonClick(data:PageTableItem, rowIndex:num
 {
 
 
+    const wiName = data.workItemType;
+    if(!wiName) {
+        data.pageRef.ShowWorkItemError("No supported work item type is selected.");
+        return;
+    }
     data.hasWorkItemCreated= true;
     data.pageRef.ResetRowState(rowIndex,data);
-    let WITCl = await data.pageRef.GetWorkWITClient();
-    let wiName:string =  "";
-    if(data.workItemType)
-    {
-        wiName = data.workItemType.name;        
-    }
-    else{
-        wiName = "Task";
-    }
-
-    let workItemDescriptionText:string = GetWorkItemDescriptionText(data.pagePath, data.pageURL, data.updatedBy, data.updateTimestamp, data.pageOwner);
-    let workItemTitle:string = `Update Wiki Document ${data.fileName}`;
-    let acceptanceText:string = `<div>The Wiki document has been reviewed and updated to be current as of Today.</div> <div><br></div><div>Update the document with an Updated date or a Reviewed Date remark to make sure it comes off the Wiki Age Report`;
     try
     {
+        let WITCl = await data.pageRef.GetWorkWITClient();
+        let workItemDescriptionText:string = GetWorkItemDescriptionText(data.pagePath, data.pageURL, data.updatedBy, data.updateTimestamp, data.pageOwner);
+        let workItemTitle:string = `Update Wiki Document ${data.fileName}`;
+        let acceptanceText:string = `<div>The Wiki document has been reviewed and updated to be current as of Today.</div> <div><br></div><div>Update the document with an Updated date or a Reviewed Date remark to make sure it comes off the Wiki Age Report`;
         let newWI:WorkItem = await WI.CreateWorkItem(WITCl,data.projectId,wiName,workItemTitle,workItemDescriptionText,acceptanceText, data.areaPath, data.iterationPath);
         data.hasWorkItemCreated = true;
         data.workItemNumber = newWI.id.toString();
@@ -247,10 +243,10 @@ export async function CreateWorkItemButtonClick(data:PageTableItem, rowIndex:num
     }
     catch(ex)
     {
-        data.hasWorkItemCreated = true;
-        data.workItemNumber = "failed";
-        data.workItemURL = "failed";
-        console.log(ex instanceof Error ? ex.message : ex);
+        data.hasWorkItemCreated = false;
+        data.workItemType = data.pageRef.GetSelectedWorkItemType();
+        data.pageRef.ResetRowState(rowIndex,data);
+        data.pageRef.ShowWorkItemError("Could not create work item: " + (ex instanceof Error ? ex.message : String(ex)));
     }
     //alert("New User Story Created");
     
