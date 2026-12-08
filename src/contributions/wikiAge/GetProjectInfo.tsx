@@ -76,10 +76,14 @@ import {  IProjectInfo } from "azure-devops-extension-api";
             });
         }
 
-        //Returns the team's root (backlog) iteration path, or "" when not configured
-        export async function GetTeamIterationPath(workClient:WorkRestClient, projectId:string, teamID:string):Promise<string>
+        export async function GetTeamIterationPath(workClient:WorkRestClient, projectId:string, projectName:string, teamID:string):Promise<string>
         {
             let tc:TeamContext = {projectId: projectId, teamId:teamID, project:"",team:"" };
             let settings:TeamSetting = await workClient.getTeamSettings(tc);
-            return settings.backlogIteration ? settings.backlogIteration.path : "";
+            if (!settings.backlogIteration || typeof settings.backlogIteration.path !== "string") {
+                return "";
+            }
+            // Team settings paths are relative to the project, unlike work item paths.
+            let relativePath = settings.backlogIteration.path.replace(/^\\+/, "");
+            return relativePath ? projectName + "\\" + relativePath : projectName;
         }
