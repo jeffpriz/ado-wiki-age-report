@@ -33,6 +33,7 @@ import * as TimeCalc from "./Time";
 import * as GetProject from "./GetProjectInfo";
 import { ObservableValue } from "azure-devops-ui/Core/Observable";
 import {PageTableItem, IStatusIndicatorData, getStatusIndicatorData, CreateWorkItemButtonClick} from "./tableDataItems"
+import { GetAvailableWorkItemTypes } from "./WorkItemFunctions";
 import { Status, Statuses, StatusSize } from "azure-devops-ui/Status";
 
 import {        
@@ -62,7 +63,10 @@ interface IWikiAgeState {
     loadError:boolean;
     renderOwners:boolean;    
     teamListItems:Array<IListBoxItem<{}>>;
-    workItemType:WorkItemTypeReference|undefined;
+    workItemTypes:string[];
+    workItemType:string|undefined;
+    workItemTypeSelection:DropdownSelection;
+    workItemTypesLoadError:boolean;
     defaultDateSelection:DropdownSelection;
     defaultTeamSelection:DropdownSelection;
     selectedAreaPath:string;
@@ -198,7 +202,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let defaultDateSelection = new DropdownSelection();
         defaultDateSelection.select(2);
     
-        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemType:undefined, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:"", selectedIterationPath:""};
+        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemTypes:[], workItemType:undefined, workItemTypeSelection:new DropdownSelection(), workItemTypesLoadError:false, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:"", selectedIterationPath:""};
         return initState;
     }
 
@@ -221,11 +225,23 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 let coreC:CoreRestClient = await this.GetCoreAPIClient();
                 let workC:WorkRestClient = await this.GetWorkAPIClient();
                 let teamList:WebApiTeam[] = await GetProject.getTeamsList(coreC,project);
+                let requirementType:WorkItemTypeReference|undefined;
                 if(teamList.length > 0)
                 {
                     let backlogConfig:BacklogConfiguration = await GetProject.GetTeamBacklogConfig(workC,teamList[0].id,project);
-                    let workItemType:WorkItemTypeReference|undefined = this.GetRequirementWorkItemTypeForTeam(backlogConfig);
-                    newState.workItemType = workItemType;                    
+                    requirementType = this.GetRequirementWorkItemTypeForTeam(backlogConfig);
+                }
+                try {
+                    let witClient = await this.GetWorkWITClient();
+                    let projectTypes = await witClient.getWorkItemTypes(project.id);
+                    newState.workItemTypes = GetAvailableWorkItemTypes(requirementType && requirementType.name, projectTypes);
+                    if(newState.workItemTypes.length > 0) {
+                        newState.workItemType = newState.workItemTypes[0];
+                        newState.workItemTypeSelection.select(0);
+                    }
+                } catch(ex) {
+                    newState.workItemTypesLoadError = true;
+                    this.toastError("Could not load work item types: " + (ex instanceof Error ? ex.message : String(ex)));
                 }
                 let listItems:Array<IListBoxItem<{}>> =this.GetTeamListItemsFromTeamList(teamList);
                 newState.teamListItems = listItems;
@@ -340,7 +356,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                         this.toastError("git failed");
                     }
 
-                    this.SetTableRowWorkItemType(tblRow,s.workItemType);
+                    this.SetTableRowWorkItemType(tblRow,this.state.workItemType);
                     tblRow = tblRow.sort(this.dateSort);
                     this.SetTableRowsDaysThreshold(tblRow, s.daysThreshold);
                     this.setState({pageTableRows:tblRow, emptyWiki:tblRow.length === 0, renderOwners:renderOwners});
@@ -391,7 +407,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
     }
 
     
-    private async SetTableRowWorkItemType(tableRows:PageTableItem[], wiType:WorkItemTypeReference|undefined)
+    private SetTableRowWorkItemType(tableRows:PageTableItem[], wiType:string|undefined)
     {
 
         let ndx:number = 0;
@@ -670,6 +686,24 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
 
     }
 
+    private SelectWorkItemType = (event: React.SyntheticEvent<HTMLElement>, item: IListBoxItem<{}>) => {
+        const workItemType = this.state.workItemTypes.find(type => type === item.id);
+        if(workItemType) {
+            const pageTableRows = this.state.pageTableRows.map(row =>
+                row.hasWorkItemCreated ? row : {...row, workItemType:workItemType}
+            );
+            this.setState({workItemType:workItemType, pageTableRows:pageTableRows});
+        }
+    };
+
+    public GetSelectedWorkItemType():string|undefined {
+        return this.state.workItemType;
+    }
+
+    public ShowWorkItemError(message:string):void {
+        this.toastError(message);
+    }
+
     private async DoTeamSelect(teamId:string)
     {
         let projectId:string = this.state.projectID;
@@ -831,7 +865,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         
         if(workItemType)
         {
-            let workItemTypetext:string =  workItemType.name;
+            let workItemTypetext:string =  workItemType;
 
             if(workItemTypetext.toUpperCase() == "PRODUCT BACKLOG ITEM")
             {
@@ -1072,6 +1106,12 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                         </table>
                         </Card>
                         {wikiSelector}
+                        <div style={{display:"flex", alignItems:"center", padding:"8px"}}>
+                            <Header title="Work Item Type: " titleSize={TitleSize.Small} />
+                            {this.state.workItemTypes.length > 0 ?
+                                <Dropdown items={this.state.workItemTypes.map(type => ({id:type, text:type}))} ariaLabel="Work item type" onSelect={this.SelectWorkItemType} selection={this.state.workItemTypeSelection} /> :
+                                <span>{this.state.workItemTypesLoadError ? "Unable to load work item types." : "No supported work item types are available."}</span>}
+                        </div>
                         <Table
                             ariaLabel="Wiki Page Table"
                             columns={tableColumns}
