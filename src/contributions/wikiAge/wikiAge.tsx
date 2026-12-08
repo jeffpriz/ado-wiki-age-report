@@ -347,15 +347,9 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                             renderOwners = true;
                         }                        
                     });
-                    try {
-                        if(tblRow.length > 0) {
-                            let gitDetails:GitItem[] = await this.GetGitDetailsForPages(tblRow, w.repositoryId, s.projectID, version);
-                            await this.MergeGitDetails(tblRow,gitDetails);
-                        }
-                    }
-                    catch(ex)
-                    {
-                        this.toastError("git failed");
+                    if(tblRow.length > 0) {
+                        let gitDetails:GitItem[] = await this.GetGitDetailsForPages(tblRow, w.repositoryId, s.projectID, version);
+                        await this.MergeGitDetails(tblRow,gitDetails);
                     }
 
                     this.SetTableRowWorkItemType(tblRow,this.state.workItemType);
@@ -389,22 +383,8 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
             pagePaths.push(t.fileName);
         });        
 
-        return new Promise<GitItem[]>(async (resolve,reject) => {  
-            
-            try{
-                let gClient:GitRestClient = await this.GetGitAPIClient();
-                let gitResults:GitItem[] = await GetGit.GetAllPageGitDetails(gClient,projectWikiRepoID, projectID,pagePaths,version);
-                resolve(gitResults);
-            }
-            catch(ex)
-            {
-                this.toastError(JSON.stringify(ex));
-                reject(ex);
-            }
-
-        });
-        
-        
+        let gClient:GitRestClient = await this.GetGitAPIClient();
+        return GetGit.GetAllPageGitDetails(gClient,projectWikiRepoID, projectID,pagePaths,version);
     }
 
     

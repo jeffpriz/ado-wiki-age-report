@@ -247,6 +247,32 @@ test("selected sort order is applied when another wiki is loaded", async () => {
     }
 });
 
+test("Git failure shows a load error instead of rows with unknown ages", async () => {
+    const report = createReport();
+    const GetWiki = require("../src/contributions/wikiAge/GetWiki.tsx");
+    const originalPages = GetWiki.GetWikiPages;
+    const originalDetails = GetWiki.GetPageDetails;
+    GetWiki.GetWikiPages = async () => [];
+    GetWiki.GetPageDetails = async () => [];
+    report.GetBatchWikiAPIClient = async () => ({});
+    report.CollectPageRows = () => [{ pagePath: "/page", pageOwner: "", daysOld: -1 }];
+    report.MergePageDetails = async () => {};
+    report.GetGitDetailsForPages = async () => { throw new Error("Failed to get Git details for /page -- offline"); };
+    let message;
+    report.toastError = text => { message = text; };
+    try {
+        await report.DoWork({ id: "wiki", repositoryId: "repo" });
+        assert.match(message, /Failed to get Git details for \/page -- offline/);
+        assert.equal(report.state.loadError, true);
+        assert.equal(report.state.doneLoading, true);
+        assert.equal(report.state.emptyWiki, true);
+        assert.deepEqual(report.state.pageTableRows, []);
+    } finally {
+        GetWiki.GetWikiPages = originalPages;
+        GetWiki.GetPageDetails = originalDetails;
+    }
+});
+
 test("late work item failure does not replace a different page after sorting", async () => {
     const report = createReport();
     const first = { ...row(report), pageID: "1", pagePath: "/Z" };
