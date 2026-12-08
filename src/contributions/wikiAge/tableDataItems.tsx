@@ -34,6 +34,7 @@ export interface PageTableItem  {
     index:number;
     pageRef:WikiAgeContent;
     areaPath:string;
+    iterationPath:string;
     workItemNumber:string;
     workItemURL:string;
 }
@@ -238,7 +239,7 @@ export async function CreateWorkItemButtonClick(data:PageTableItem, rowIndex:num
     let acceptanceText:string = `<div>The Wiki document has been reviewed and updated to be current as of Today.</div> <div><br></div><div>Update the document with an Updated date or a Reviewed Date remark to make sure it comes off the Wiki Age Report`;
     try
     {
-        let newWI:WorkItem = await WI.CreateWorkItem(WITCl,data.projectId,wiName,workItemTitle,workItemDescriptionText,acceptanceText, data.areaPath);
+        let newWI:WorkItem = await WI.CreateWorkItem(WITCl,data.projectId,wiName,workItemTitle,workItemDescriptionText,acceptanceText, data.areaPath, data.iterationPath);
         data.hasWorkItemCreated = true;
         data.workItemNumber = newWI.id.toString();
         data.workItemURL = newWI._links.html.href;        

@@ -1,5 +1,6 @@
 import {WorkRestClient, BacklogConfiguration, TeamFieldValues, Board, BoardColumnType, BacklogLevelConfiguration} from "azure-devops-extension-api/Work";
 import {CoreRestClient, WebApiTeam, TeamContext } from "azure-devops-extension-api/Core";
+import { TeamSetting } from "azure-devops-extension-api/Work";
 import {  IProjectInfo } from "azure-devops-extension-api";
 
     ///GetTeamConfig -- gets team configuration for Backlog and area
@@ -73,4 +74,12 @@ import {  IProjectInfo } from "azure-devops-extension-api";
                     reject(ex);
                 }
             });
+        }
+
+        //Returns the team's root (backlog) iteration path, or "" when not configured
+        export async function GetTeamIterationPath(workClient:WorkRestClient, projectId:string, teamID:string):Promise<string>
+        {
+            let tc:TeamContext = {projectId: projectId, teamId:teamID, project:"",team:"" };
+            let settings:TeamSetting = await workClient.getTeamSettings(tc);
+            return settings.backlogIteration ? settings.backlogIteration.path : "";
         }

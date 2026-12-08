@@ -3,6 +3,7 @@ import { JsonPatchDocument,JsonPatchOperation, Operation } from "azure-devops-ex
 
 export const TITLE_FIELD:string = "System.Title";
 export const DESCRIPTION_FIELD:string = "System.Description";
+export const ITERATION_PATH_FIELD:string = "System.IterationPath";
 export const AREA_PATH_FIELD:string = "System.AreaPath";
 export const ACCEPTANCE_CRITERIA_FIELD:string = "Microsoft.VSTS.Common.AcceptanceCriteria";
 export const WORK_ITEM_TYPE_FIELD:string ="System.WorkItemType";
@@ -11,7 +12,7 @@ export const AREA_ID_FIELD:string = "System.AreaId";
 export const ASSIGNED_TO_FIELD:string = "System.AssignedTo";
 
 
-export async function CreateWorkItem(witClient:WorkItemTrackingRestClient, projectId:string, workItemType:string, title:string, description:string, criteria:string, areaPath:string):Promise<WorkItem>
+export async function CreateWorkItem(witClient:WorkItemTrackingRestClient, projectId:string, workItemType:string, title:string, description:string, criteria:string, areaPath:string, iterationPath:string = ""):Promise<WorkItem>
 {
 
     let patch:JsonPatchDocument = []
@@ -26,6 +27,10 @@ export async function CreateWorkItem(witClient:WorkItemTrackingRestClient, proje
     ops.push(wiPatchDescOp);
     ops.push(wiPatchAreaPathOp);
     ops.push(wiPatchAcceptOp);
+    if(iterationPath)
+    {
+        ops.push({op: Operation.Add, path:"/fields/" + ITERATION_PATH_FIELD, value:iterationPath, from:""});
+    }
     patch = ops;
 
     
