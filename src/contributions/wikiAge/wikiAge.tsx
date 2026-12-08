@@ -66,6 +66,7 @@ interface IWikiAgeState {
     defaultDateSelection:DropdownSelection;
     defaultTeamSelection:DropdownSelection;
     selectedAreaPath:string;
+    selectedIterationPath:string;
 }
 
 
@@ -197,7 +198,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let defaultDateSelection = new DropdownSelection();
         defaultDateSelection.select(2);
     
-        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemType:undefined, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:""};
+        let initState:IWikiAgeState = {projectID:"", projectName:"", projectWikiID:"", projectWikiName:"", projectWikiRepoID:"", wikis:[], wikiSelection:new DropdownSelection(), pageTableRows:[],doneLoading:false,daysThreshold:90, emptyWiki:true, loadError:false, renderOwners:false, teamListItems:[], workItemType:undefined, defaultDateSelection:defaultDateSelection, defaultTeamSelection:new DropdownSelection(), selectedAreaPath:"", selectedIterationPath:""};
         return initState;
     }
 
@@ -239,6 +240,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                 if(listItems.length > 0) {
                     let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workC,project.id,newState.teamListItems[teamIndexDefault].id);
                     newState.selectedAreaPath = teamSetting.defaultValue;
+                    newState.selectedIterationPath = await GetProject.GetTeamIterationPath(workC,project.id,newState.teamListItems[teamIndexDefault].id);
                 }
                 let wclient = await this.GetWikiAPIClient();
                 newState.wikis = await wclient.getAllWikis(project.id);
@@ -316,7 +318,7 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
                     let renderOwners = false;
                     let pgList = await GetWiki.GetWikiPages(bclient,s.projectID,w.id,version);
                     
-                    let tblRow:PageTableItem[] = this.CollectPageRows(pgList,s.projectID,s.selectedAreaPath);
+                    let tblRow:PageTableItem[] = this.CollectPageRows(pgList,s.projectID,s.selectedAreaPath,s.selectedIterationPath);
 
                     
                     let pageDetail:WikiPageVJSP[] = await GetWiki.GetPageDetails(bclient,s.projectID,w.id,pgList,version);
@@ -675,9 +677,10 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
         let teamSetting:TeamFieldValues = await GetProject.GetTeamFieldValues(workClient,projectId,teamId);
         let path = teamSetting.defaultValue;
         let pageTableRows:PageTableItem[] =this.state.pageTableRows;
-        pageTableRows.forEach(row => row.areaPath = path);
+        let iterationPath:string = await GetProject.GetTeamIterationPath(workClient,projectId,teamId);
+        pageTableRows.forEach(row => {row.areaPath = path; row.iterationPath = iterationPath;});
 
-        this.setState({pageTableRows:pageTableRows, selectedAreaPath:path});
+        this.setState({pageTableRows:pageTableRows, selectedAreaPath:path, selectedIterationPath:iterationPath});
 
     }
 
@@ -703,12 +706,12 @@ export class WikiAgeContent extends React.Component<{}, IWikiAgeState> {
     //////////////////////////////Table Render Items/////////////////////////////////////////
 
 
-    private CollectPageRows(pageList:WikiPagesBatchResult[], projectId:string, areaPath:string):PageTableItem[]
+    private CollectPageRows(pageList:WikiPagesBatchResult[], projectId:string, areaPath:string, iterationPath:string):PageTableItem[]
     {
         let result:PageTableItem[] = [];
         pageList.forEach(thisPage => {
     
-            let newPage:PageTableItem = {projectId:projectId, pageID:thisPage.id == null ? "" : thisPage.id.toString(), pagePath:thisPage.path, fileName:thisPage.path, gitItemPath:"", pageURL:"", updateTimestamp: "", updatedBy:"", daysOld:-1, updateDateMili:-1, daysThreshold:90, pageOwner:"", workItemType:undefined, hasWorkItemCreated:false, index:0, pageRef:this, areaPath:areaPath, workItemNumber:"", workItemURL:""};
+            let newPage:PageTableItem = {projectId:projectId, pageID:thisPage.id == null ? "" : thisPage.id.toString(), pagePath:thisPage.path, fileName:thisPage.path, gitItemPath:"", pageURL:"", updateTimestamp: "", updatedBy:"", daysOld:-1, updateDateMili:-1, daysThreshold:90, pageOwner:"", workItemType:undefined, hasWorkItemCreated:false, index:0, pageRef:this, areaPath:areaPath, iterationPath:iterationPath, workItemNumber:"", workItemURL:""};
             
             result.push(newPage);
         });
