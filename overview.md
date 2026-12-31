@@ -11,6 +11,9 @@ Select the Page Path, Days Since Update, or Updated On column header to sort the
 
 For pages identified as old, use the Work Item Type selector to create work for reviewing and updating documentation. The report defaults to the project's supported User Story, Product Backlog Item, or Requirement type, and also offers Issue and Task when those types are available in the project. If no supported requirement type is available, Issue or Task is selected instead. The selected team determines the work item's area and iteration. Issue and Task items contain the review instructions in their description without acceptance criteria.
 
+## Privacy
+We do not save or store your information on our own systems, and no details about your internal wiki are sent to the publisher of this extension. Read the full [Privacy Policy](https://github.com/jeffpriz/ado-wiki-age-report/blob/main/PRIVACY.md).
+
 Enjoy!
 
 ## Images
